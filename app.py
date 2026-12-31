@@ -26,7 +26,7 @@ with st.sidebar:
         capital=st.number_input("Capital ($ millions)", 10, 20000, 500) * 1e6)
 try:
     res = run(demo, params)
-except Exception as exc:  # show a readable message instead of a traceback
+except Exception as exc:
     st.error(f"Could not run: {exc}")
     st.stop()
 

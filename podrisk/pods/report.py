@@ -16,7 +16,6 @@ def run_platform(cfg=None, demo=False, positions_csv=None):
     on = engine.backtest(signals, px, adv, rf, cfg, True)
     off = engine.backtest(signals, px, adv, rf, cfg, False)
 
-    # Current risk snapshot, built from the latest held book.
     sr, corr, vol, cov = engine.estimate(on["pod_returns"].tail(cfg.lookback), cfg)
     w = on["weights"].iloc[-1].to_numpy()
     comp, sigma = engine.risk_contribution(w, cov)
@@ -31,7 +30,6 @@ def run_platform(cfg=None, demo=False, positions_csv=None):
     dtl = notional / (cfg.participation * adv.iloc[-1])
     daily = (h * px.pct_change().tail(cfg.lookback)).sum(axis=1)
     var = 2.326 * daily.std()
-    # Scale VaR to the liquidation horizon and add half-spread exit cost.
     lvar = var * np.sqrt(max(dtl.max(), 1)) + h.abs().sum() * cfg.cost_bps / 1e4
     checks = [("Gross leverage", h.abs().sum(), cfg.max_leverage),
               ("Forecast vol", sigma, cfg.target_vol),

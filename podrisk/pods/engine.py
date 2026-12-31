@@ -11,7 +11,6 @@ log = logging.getLogger(__name__)
 ANN = 252
 
 
-# ---------- 1. Standardized pod P&L ----------
 def pod_pnl(signals, ret, rf, cfg):
     """Lag signals one day; return held positions and net excess returns."""
     held = {k: s.shift(1).fillna(0) for k, s in signals.items()}
@@ -24,12 +23,11 @@ def pod_pnl(signals, ret, rf, cfg):
     return held, pd.DataFrame(out)
 
 
-# ---------- 2. Shrinkage ----------
 def estimate(window, cfg):
     """Shrunk Sharpe (toward zero), shrunk correlation, annual vol and covariance."""
     vol = window.std() * np.sqrt(ANN)
     sr = (window.mean() * ANN / vol.replace(0, np.nan)).fillna(0)
-    se2 = (1 + 0.5 * sr**2 / ANN) * ANN / len(window)   # sampling variance
+    se2 = (1 + 0.5 * sr**2 / ANN) * ANN / len(window)
     shrunk = sr * cfg.prior_sd**2 / (cfg.prior_sd**2 + se2)
     corr = window.corr().fillna(0).to_numpy(copy=True)
     corr *= 1 - cfg.corr_shrink
@@ -40,7 +38,7 @@ def estimate(window, cfg):
 
 def crowding(book, corr):
     """0 to 1 score: average of positive correlation and holdings overlap."""
-    m = book.to_numpy().T                       # pods x tickers
+    m = book.to_numpy().T
     norm = np.linalg.norm(m, axis=1, keepdims=True)
     unit = np.divide(m, norm, out=np.zeros_like(m), where=norm > 0)
     score = 0.5 * (np.clip(unit @ unit.T, 0, 1) + np.clip(corr.to_numpy(), 0, 1))
@@ -48,13 +46,12 @@ def crowding(book, corr):
     return pd.Series((score.sum(1) - np.diag(score)) / max(n - 1, 1), corr.index)
 
 
-# ---------- 3. Allocation ----------
 def allocate(window, book, adv, cfg):
     """Fractional-Kelly optimizer with vol, netted leverage and liquidity limits."""
     sr, corr, vol, cov = estimate(window, cfg)
     crowd = crowding(book, corr)
     mu = ((sr - cfg.crowd_penalty * crowd) * vol).to_numpy()
-    E = book.to_numpy()                          # tickers x pods
+    E = book.to_numpy()
     limit = cfg.participation * cfg.liquidation_days * adv.fillna(0).to_numpy() / cfg.capital
     w = cp.Variable(len(mu), nonneg=True)
     risk = cp.quad_form(w, cp.psd_wrap(cov))
@@ -78,7 +75,6 @@ def risk_contribution(w, cov):
     return (w * (cov @ w) / sigma if sigma > 1e-12 else 0 * w), sigma
 
 
-# ---------- 4. Stop and recovery rules ----------
 SCALE = {"active": 1.0, "reduced": 0.5, "stopped": 0.0, "probation": 0.5}
 
 
@@ -103,7 +99,6 @@ def stop_rules(pnl, cfg):
                 elif dd > -cfg.soft_dd / 2:
                     new = "active"
             elif state == "stopped":
-                # Re-entry needs time served AND positive recent paper P&L.
                 if age >= cfg.cooloff and r[max(t - 20, 0):t + 1].sum() > 0:
                     new, peak = "probation", nav
             elif dd <= -cfg.soft_dd:
@@ -119,7 +114,6 @@ def stop_rules(pnl, cfg):
             pd.DataFrame(states, pnl.index))
 
 
-# ---------- Backtest with netting ----------
 def backtest(signals, px, adv, rf, cfg, use_stops=True):
     ret = px.pct_change().fillna(0)
     held, pnl = pod_pnl(signals, ret, rf, cfg)
@@ -129,7 +123,7 @@ def backtest(signals, px, adv, rf, cfg, use_stops=True):
     pods, T = list(pnl), len(px)
     if T <= cfg.lookback + 2:
         raise ValueError("History is shorter than the lookback window")
-    cube = np.stack([held[p].to_numpy() for p in pods], axis=2)  # T x N x pods
+    cube = np.stack([held[p].to_numpy() for p in pods], axis=2)
     r, f, liq = ret.to_numpy(), rf.to_numpy(), adv.fillna(0).to_numpy()
 
     W = np.zeros((T, len(pods)))
@@ -140,13 +134,11 @@ def backtest(signals, px, adv, rf, cfg, use_stops=True):
     throttle, target = 1.0, np.zeros(len(pods))
     for t in range(cfg.lookback, T):
         if (t - cfg.lookback) % cfg.rebalance == 0:
-            # Data through t-1 only; cube[t] is already a lagged holding.
             book = pd.DataFrame(cube[t], px.columns, pods)
             target = allocate(pnl.iloc[t - cfg.lookback:t], book,
                               adv.iloc[t], cfg).to_numpy()
         W[t] = target * scales.iloc[t].to_numpy() * throttle
         h = cube[t] @ W[t]
-        # Hard limits are re-applied daily because pod books move between rebalances.
         limit = cfg.participation * cfg.liquidation_days * liq[t] / cfg.capital
         h = np.clip(h, -limit, limit)
         gross = np.abs(h).sum()
@@ -159,7 +151,7 @@ def backtest(signals, px, adv, rf, cfg, use_stops=True):
         firm[t] = f[t] + h @ (r[t] - f[t]) - cost - borrow
         nav *= 1 + firm[t]
         peak = max(peak, nav)
-        if use_stops:  # decided today, effective tomorrow
+        if use_stops:
             dd = nav / peak - 1
             if dd <= -cfg.firm_dd:
                 throttle = 0.5
@@ -177,7 +169,6 @@ def backtest(signals, px, adv, rf, cfg, use_stops=True):
     }
 
 
-# ---------- Metrics and rule testing ----------
 def drawdown(r):
     nav = (1 + r).cumprod()
     return nav / nav.cummax().clip(lower=1) - 1

@@ -36,7 +36,6 @@ def load_market(tickers, start, demo=False):
     missing = [t for t in tickers if px[t].count() < 300]
     if missing:
         raise RuntimeError(f"Insufficient price history for: {missing}")
-    # Common history only; fill at most 3-day holes, never backfill.
     px = px.ffill(limit=3).dropna()
     adv = (px * vol.reindex(px.index)).rolling(60, min_periods=20).median().shift(1)
     rf = pd.to_numeric(tbill, errors="coerce").reindex(px.index, method="ffill")
@@ -48,7 +47,7 @@ def demo_signals(px):
     r = px.pct_change()
     vol = r.rolling(60).std()
 
-    def scale(s):  # inverse-vol weights with unit gross exposure
+    def scale(s):
         s = s / vol
         return s.div(s.abs().sum(axis=1).replace(0, np.nan), axis=0).fillna(0)
 
@@ -58,7 +57,6 @@ def demo_signals(px):
     defensive = 1 / vol
     out = {"Momentum": scale(mom), "Reversal": scale(rev.rolling(3).mean()),
            "Trend": scale(trend), "Defensive": scale(defensive)}
-    # Weekly trading for the fast pod keeps turnover realistic.
     out["Reversal"] = out["Reversal"].iloc[::5].reindex(px.index).ffill()
     return out
 

@@ -1,0 +1,9 @@
+numpy
+pandas
+cvxpy
+duckdb
+pydantic>=2
+streamlit
+plotly
+yfinance
+pytest

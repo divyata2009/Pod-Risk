@@ -1,0 +1,4 @@
+*.duckdb
+reports/
+__pycache__/
+data/*.csv
